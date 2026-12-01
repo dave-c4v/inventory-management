@@ -11,7 +11,22 @@ from fastapi.testclient import TestClient
 server_path = Path(__file__).parent.parent.parent / "server"
 sys.path.insert(0, str(server_path))
 
+import main
 from main import app
+
+
+@pytest.fixture
+def reset_mutable_state():
+    """Restore the in-memory purchase order and task stores after a test.
+
+    These lists are module-level and mutated in place by the POST/DELETE/PATCH
+    endpoints, so without this, records created in one test leak into the next.
+    """
+    saved_pos = list(main.purchase_orders)
+    saved_tasks = list(main.tasks)
+    yield
+    main.purchase_orders[:] = saved_pos
+    main.tasks[:] = saved_tasks
 
 
 @pytest.fixture

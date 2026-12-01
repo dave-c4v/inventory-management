@@ -1,134 +1,170 @@
 """
-Script to generate sample data spread across all months of 2025
+Generate sample orders and backlog items spread across all months of 2025.
+
+The product catalog, categories and warehouses are read from data/inventory.json, so generated
+orders always reference real SKUs and match the values the filter bar uses. Backlog items are
+derived from the generated Backordered orders (an item is backlogged when the order needs more
+than the SKU's quantity_on_hand), so every backlog item links to a real order and SKU.
+
+Usage (from the server directory):
+    uv run python generate_data.py                       # overwrite data/orders.json + data/backlog_items.json
+    uv run python generate_data.py --output-dir /tmp/x   # write somewhere else to inspect first
+    uv run python generate_data.py --seed 7              # different, but still reproducible, data
+
+Regenerating backlog items changes their IDs and order links, so it also empties
+data/purchase_orders.json (written to the same output directory), since existing POs would
+otherwise point at backlog items that no longer exist.
 """
+import argparse
 import json
 import random
+from collections import Counter
 from datetime import datetime, timedelta
+from pathlib import Path
 
-# Product catalog
-products = [
-    {"sku": "WDG-001", "name": "Industrial Widget Type A", "category": "Widgets", "price": 24.99},
-    {"sku": "WDG-002", "name": "Industrial Widget Type B", "category": "Widgets", "price": 29.99},
-    {"sku": "WDG-003", "name": "Industrial Widget Type C", "category": "Widgets", "price": 34.50},
-    {"sku": "BRG-102", "name": "Steel Bearing Assembly", "category": "Components", "price": 89.50},
-    {"sku": "BRG-103", "name": "Ceramic Bearing Assembly", "category": "Components", "price": 125.00},
-    {"sku": "GSK-203", "name": "High-Temperature Gasket", "category": "Components", "price": 12.75},
-    {"sku": "GSK-204", "name": "Standard Gasket", "category": "Components", "price": 8.50},
-    {"sku": "GSK-205", "name": "Heavy Duty Gasket", "category": "Components", "price": 15.99},
-    {"sku": "MTR-304", "name": "Electric Motor 5HP", "category": "Equipment", "price": 445.00},
-    {"sku": "MTR-305", "name": "Electric Motor 10HP", "category": "Equipment", "price": 725.00},
-    {"sku": "MTR-306", "name": "Electric Motor 3HP", "category": "Equipment", "price": 325.00},
-    {"sku": "FLT-405", "name": "Oil Filter Cartridge", "category": "Consumables", "price": 8.25},
-    {"sku": "FLT-406", "name": "Air Filter Cartridge", "category": "Consumables", "price": 6.50},
-    {"sku": "FLT-407", "name": "Fuel Filter Cartridge", "category": "Consumables", "price": 7.75},
-    {"sku": "VLV-506", "name": "Pressure Relief Valve", "category": "Components", "price": 156.00},
-    {"sku": "VLV-507", "name": "Ball Valve", "category": "Components", "price": 95.00},
-    {"sku": "VLV-508", "name": "Gate Valve", "category": "Components", "price": 110.50},
+DATA_DIR = Path(__file__).parent / "data"
+
+# Customer names already used in the app; ja.js has Japanese translations for these
+CUSTOMERS = [
+    "Acme Manufacturing Corp", "Advanced Components Inc", "Advanced Electronics Systems",
+    "Apex Engineering", "BuildTech Co", "Cascade Manufacturing", "DataCenter Dynamics",
+    "Dynamic Systems Ltd", "Electronics Warehouse", "Elite Systems Corp", "FastAssembly Ltd",
+    "Fusion Industries", "Global Parts Ltd", "Global Tech Distributors", "Horizon Technologies",
+    "Industrial Automation Inc", "Innovative Parts Co", "Manufacturing Solutions Inc",
+    "MegaCorp Industries", "Network Infrastructure Ltd", "Nexus Engineering",
+    "Omega Manufacturing", "PowerTech Solutions", "Precision Tools Inc", "PrecisionWorks Inc",
+    "Premier Industries", "ProManufacturing LLC", "Quantum Manufacturing", "Smart Systems Corp",
+    "Stellar Components Ltd", "Summit Parts Corp", "Superior Manufacturing",
+    "TechBuild Industries", "TechSolutions Group", "TechnoLabs Corp", "Titan Products Inc",
+    "Vanguard Systems", "Velocity Industries",
 ]
 
-customers = [
-    "Acme Manufacturing Corp", "TechBuild Industries", "Global Parts Ltd",
-    "Precision Tools Inc", "Industrial Solutions Inc", "MegaCorp Industries",
-    "BuildTech Co", "FastAssembly Ltd", "Quality Parts LLC", "Superior Manufacturing",
-    "PrecisionWorks Inc", "Elite Systems Corp", "Advanced Components Inc",
-    "ProManufacturing LLC", "TechSolutions Group", "Innovative Parts Co",
-    "Premier Industries", "Dynamic Systems Ltd", "Quantum Manufacturing",
-    "Apex Engineering", "Titan Products Inc", "Vanguard Systems",
-    "Omega Manufacturing", "Fusion Industries", "Stellar Components Ltd",
-    "Nexus Engineering", "Cascade Manufacturing", "Horizon Technologies",
-    "Summit Parts Corp", "Velocity Industries"
-]
+STATUSES = ["Delivered", "Shipped", "Processing", "Backordered"]
 
-warehouses = ["A", "B", "C"]
-statuses = ["Delivered", "Shipped", "Processing", "Backordered"]
 
-# Generate orders for each month of 2025
-orders = []
-order_id = 1
+def status_weights(month: int) -> list:
+    """Earlier orders are more likely to be delivered; recent ones are still in flight."""
+    if month <= 8:
+        return [70, 15, 7, 8]
+    if month <= 10:
+        return [45, 30, 15, 10]
+    return [15, 30, 35, 20]
 
-for month in range(1, 13):  # Jan to Dec
-    # Generate 8-12 orders per month
-    num_orders = random.randint(8, 12)
 
-    for _ in range(num_orders):
-        # Random day in the month
-        day = random.randint(1, 28)  # Using 28 to avoid month-end issues
-        hour = random.randint(8, 17)
-        minute = random.randint(0, 59)
+def generate_orders(rng: random.Random, inventory: list) -> list:
+    warehouses = sorted({item["warehouse"] for item in inventory})
+    by_category = {}
+    for item in inventory:
+        by_category.setdefault(item["category"], []).append(item)
+    # Weight categories by catalog size so order volume roughly tracks product range
+    categories = sorted(by_category)
+    category_weights = [len(by_category[c]) for c in categories]
 
-        order_date = f"2025-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:00"
+    orders = []
+    order_id = 1
+    for month in range(1, 13):
+        for _ in range(rng.randint(17, 27)):
+            order_dt = datetime(2025, month, rng.randint(1, 28), rng.randint(8, 17), rng.randint(0, 59))
+            delivery_days = rng.randint(7, 14)
+            expected = order_dt + timedelta(days=delivery_days)
+            status = rng.choices(STATUSES, weights=status_weights(month))[0]
 
-        # Expected delivery 7-14 days later
-        order_datetime = datetime(2025, month, day, hour, minute)
-        delivery_days = random.randint(7, 14)
-        expected_delivery = order_datetime + timedelta(days=delivery_days)
+            # Every item in an order shares the order's category, matching how filters work
+            category = rng.choices(categories, weights=category_weights)[0]
+            pool = by_category[category]
+            products = rng.sample(pool, rng.randint(1, min(3, len(pool))))
 
-        # Determine status based on date (earlier orders more likely to be delivered)
-        if month <= 8:
-            status = random.choices(statuses, weights=[70, 20, 5, 5])[0]
-        elif month <= 10:
-            status = random.choices(statuses, weights=[40, 40, 15, 5])[0]
-        else:
-            status = random.choices(statuses, weights=[10, 30, 40, 20])[0]
+            items = []
+            total_value = 0.0
+            for product in products:
+                quantity = rng.randint(25, 1100)
+                # Sell at a markup over inventory unit cost
+                unit_price = round(product["unit_cost"] * rng.uniform(1.2, 2.5), 2)
+                total_value += quantity * unit_price
+                items.append({
+                    "sku": product["sku"],
+                    "name": product["name"],
+                    "quantity": quantity,
+                    "unit_price": unit_price,
+                })
 
-        # Select 1-3 products for the order
-        num_items = random.randint(1, 3)
-        order_products = random.sample(products, num_items)
+            order = {
+                "id": str(order_id),
+                "order_number": f"ORD-2025-{order_id:04d}",
+                "customer": rng.choice(CUSTOMERS),
+                "items": items,
+                "status": status,
+                "warehouse": rng.choice(warehouses),
+                "category": category,
+                "order_date": order_dt.strftime("%Y-%m-%dT%H:%M:%S"),
+                "expected_delivery": expected.strftime("%Y-%m-%dT%H:%M:%S"),
+                "total_value": round(total_value, 2),
+            }
+            if status == "Delivered":
+                actual = order_dt + timedelta(days=rng.randint(max(1, delivery_days - 2), delivery_days + 3))
+                order["actual_delivery"] = actual.strftime("%Y-%m-%dT%H:%M:%S")
 
-        items = []
-        total_value = 0
-        primary_category = None
+            orders.append(order)
+            order_id += 1
+    return orders
 
-        for product in order_products:
-            quantity = random.randint(50, 1000)
-            item_value = quantity * product["price"]
-            total_value += item_value
 
-            if primary_category is None:
-                primary_category = product["category"]
-
-            items.append({
-                "sku": product["sku"],
-                "name": product["name"],
-                "quantity": quantity,
-                "unit_price": product["price"]
+def generate_backlog(rng: random.Random, orders: list, inventory: list) -> list:
+    """One backlog item per Backordered order line that needs more than is on hand."""
+    stock = {item["sku"]: item for item in inventory}
+    backlog = []
+    for order in orders:
+        if order["status"] != "Backordered":
+            continue
+        for line in order["items"]:
+            available = stock[line["sku"]]["quantity_on_hand"]
+            if line["quantity"] <= available:
+                continue
+            shortage_ratio = (line["quantity"] - available) / line["quantity"]
+            priority = "high" if shortage_ratio >= 0.6 else "medium" if shortage_ratio >= 0.25 else "low"
+            backlog.append({
+                "id": str(len(backlog) + 1),
+                "order_id": order["order_number"],
+                "item_sku": line["sku"],
+                "item_name": line["name"],
+                "quantity_needed": line["quantity"],
+                "quantity_available": available,
+                "days_delayed": rng.randint(1, 14),
+                "priority": priority,
             })
+    return backlog
 
-        warehouse = random.choice(warehouses)
 
-        order = {
-            "id": str(order_id),
-            "order_number": f"ORD-2025-{order_id:04d}",
-            "customer": random.choice(customers),
-            "items": items,
-            "status": status,
-            "warehouse": warehouse,
-            "category": primary_category,
-            "order_date": order_date,
-            "expected_delivery": expected_delivery.strftime("%Y-%m-%dT%H:%M:%S"),
-            "total_value": round(total_value, 2)
-        }
+def write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
 
-        if status == "Delivered" and month <= 10:
-            actual_delivery = order_datetime + timedelta(days=random.randint(6, delivery_days + 2))
-            order["actual_delivery"] = actual_delivery.strftime("%Y-%m-%dT%H:%M:%S")
 
-        orders.append(order)
-        order_id += 1
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--output-dir", type=Path, default=DATA_DIR,
+                        help="Where to write orders.json, backlog_items.json and purchase_orders.json (default: server/data)")
+    parser.add_argument("--seed", type=int, default=2025, help="Random seed, for reproducible output (default: 2025)")
+    args = parser.parse_args()
 
-# Save to file
-with open('data/orders.json', 'w') as f:
-    json.dump(orders, f, indent=2)
+    with open(DATA_DIR / "inventory.json") as f:
+        inventory = json.load(f)
 
-print(f"Generated {len(orders)} orders across 12 months of 2025")
+    rng = random.Random(args.seed)
+    orders = generate_orders(rng, inventory)
+    backlog = generate_backlog(rng, orders, inventory)
 
-# Count orders per month
-from collections import defaultdict
-orders_per_month = defaultdict(int)
-for order in orders:
-    month = order['order_date'][5:7]
-    orders_per_month[month] += 1
+    write_json(args.output_dir / "orders.json", orders)
+    write_json(args.output_dir / "backlog_items.json", backlog)
+    write_json(args.output_dir / "purchase_orders.json", [])
 
-print("\nOrders per month:")
-for month in sorted(orders_per_month.keys()):
-    print(f"  {month}: {orders_per_month[month]} orders")
+    print(f"Wrote {len(orders)} orders and {len(backlog)} backlog items to {args.output_dir}")
+    per_month = Counter(order["order_date"][:7] for order in orders)
+    for month in sorted(per_month):
+        print(f"  {month}: {per_month[month]} orders")
+
+
+if __name__ == "__main__":
+    main()
