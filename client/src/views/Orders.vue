@@ -1,62 +1,97 @@
 <template>
   <div class="orders">
     <div class="page-header">
-      <h2>{{ t('orders.title') }}</h2>
-      <p>{{ t('orders.description') }}</p>
+      <h2>{{ t("orders.title") }}</h2>
+      <p>{{ t("orders.description") }}</p>
     </div>
 
-    <div v-if="loading" class="loading">{{ t('common.loading') }}</div>
+    <div v-if="loading" class="loading">{{ t("common.loading") }}</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else>
       <div class="stats-grid">
         <div class="stat-card success">
-          <div class="stat-label">{{ t('status.delivered') }}</div>
-          <div class="stat-value">{{ getOrdersByStatus('Delivered').length }}</div>
+          <div class="stat-label">{{ t("status.delivered") }}</div>
+          <div class="stat-value">
+            {{ getOrdersByStatus("Delivered").length }}
+          </div>
         </div>
         <div class="stat-card info">
-          <div class="stat-label">{{ t('status.shipped') }}</div>
-          <div class="stat-value">{{ getOrdersByStatus('Shipped').length }}</div>
+          <div class="stat-label">{{ t("status.shipped") }}</div>
+          <div class="stat-value">
+            {{ getOrdersByStatus("Shipped").length }}
+          </div>
         </div>
         <div class="stat-card warning">
-          <div class="stat-label">{{ t('status.processing') }}</div>
-          <div class="stat-value">{{ getOrdersByStatus('Processing').length }}</div>
+          <div class="stat-label">{{ t("status.processing") }}</div>
+          <div class="stat-value">
+            {{ getOrdersByStatus("Processing").length }}
+          </div>
         </div>
         <div class="stat-card danger">
-          <div class="stat-label">{{ t('status.backordered') }}</div>
-          <div class="stat-value">{{ getOrdersByStatus('Backordered').length }}</div>
+          <div class="stat-label">{{ t("status.backordered") }}</div>
+          <div class="stat-value">
+            {{ getOrdersByStatus("Backordered").length }}
+          </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">{{ t('orders.allOrders') }} ({{ orders.length }})</h3>
+          <h3 class="card-title">
+            {{ t("orders.allOrders") }} ({{ orders.length }})
+          </h3>
         </div>
         <div class="table-container">
           <table class="orders-table">
             <thead>
               <tr>
-                <th class="col-order-number">{{ t('orders.table.orderNumber') }}</th>
-                <th class="col-customer">{{ t('orders.table.customer') }}</th>
-                <th class="col-items">{{ t('orders.table.items') }}</th>
-                <th class="col-status">{{ t('orders.table.status') }}</th>
-                <th class="col-date">{{ t('orders.table.orderDate') }}</th>
-                <th class="col-date">{{ t('orders.table.expectedDelivery') }}</th>
-                <th class="col-value">{{ t('orders.table.totalValue') }}</th>
+                <th class="col-order-number">
+                  {{ t("orders.table.orderNumber") }}
+                </th>
+                <th class="col-customer">{{ t("orders.table.customer") }}</th>
+                <th class="col-items">{{ t("orders.table.items") }}</th>
+                <th class="col-status">{{ t("orders.table.status") }}</th>
+                <th class="col-date">{{ t("orders.table.orderDate") }}</th>
+                <th class="col-date">
+                  {{ t("orders.table.expectedDelivery") }}
+                </th>
+                <th class="col-value">{{ t("orders.table.totalValue") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="order in orders" :key="order.id">
-                <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
-                <td class="col-customer">{{ translateCustomerName(order.customer) }}</td>
+                <td class="col-order-number">
+                  <strong>{{ order.order_number }}</strong>
+                </td>
+                <td class="col-customer">
+                  {{ translateCustomerName(order.customer) }}
+                </td>
                 <td class="col-items">
                   <details class="items-details">
                     <summary class="items-summary">
-                      {{ t('orders.itemsCount', { count: order.items.length }) }}
+                      {{
+                        t("orders.itemsCount", { count: order.items.length })
+                      }}
                     </summary>
                     <div class="items-dropdown">
-                      <div v-for="(item, idx) in order.items" :key="idx" class="item-entry">
-                        <span class="item-name">{{ translateProductName(item.name) }}</span>
-                        <span class="item-meta">{{ t('orders.quantity') }}: {{ item.quantity }} @ {{ currencySymbol }}{{ item.unit_price }}</span>
+                      <div
+                        v-for="(item, idx) in order.items"
+                        :key="idx"
+                        class="item-entry"
+                      >
+                        <span class="item-name">{{
+                          translateProductName(item.name)
+                        }}</span>
+                        <span class="item-meta"
+                          >{{ t("orders.quantity") }}: {{ item.quantity }} @
+                          {{
+                            formatCurrencyWithDecimals(
+                              item.unit_price,
+                              selectedCurrency,
+                              2,
+                            )
+                          }}</span
+                        >
                       </div>
                     </div>
                   </details>
@@ -67,8 +102,14 @@
                   </span>
                 </td>
                 <td class="col-date">{{ formatDate(order.order_date) }}</td>
-                <td class="col-date">{{ formatDate(order.expected_delivery) }}</td>
-                <td class="col-value"><strong>{{ currencySymbol }}{{ order.total_value.toLocaleString() }}</strong></td>
+                <td class="col-date">
+                  {{ formatDate(order.expected_delivery) }}
+                </td>
+                <td class="col-value">
+                  <strong>{{
+                    formatCurrency(order.total_value, selectedCurrency)
+                  }}</strong>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -79,22 +120,23 @@
 </template>
 
 <script>
-import { ref, onMounted, watch, computed } from 'vue'
-import { api } from '../api'
-import { useFilters } from '../composables/useFilters'
-import { useI18n } from '../composables/useI18n'
+import { ref, onMounted, watch, computed } from "vue";
+import { api } from "../api";
+import { useFilters } from "../composables/useFilters";
+import { useI18n } from "../composables/useI18n";
+import { formatCurrency, formatCurrencyWithDecimals } from "../utils/currency";
 
 export default {
-  name: 'Orders',
+  name: "Orders",
   setup() {
-    const { t, currentCurrency, translateProductName, translateCustomerName } = useI18n()
+    const { t, currentCurrency, translateProductName, translateCustomerName } =
+      useI18n();
 
-    const currencySymbol = computed(() => {
-      return currentCurrency.value === 'JPY' ? '¥' : '$'
-    })
-    const loading = ref(true)
-    const error = ref(null)
-    const orders = ref([])
+    // Order amounts are USD; formatters convert to the active display currency
+    const selectedCurrency = currentCurrency;
+    const loading = ref(true);
+    const error = ref(null);
+    const orders = ref([]);
 
     // Use shared filters
     const {
@@ -102,58 +144,61 @@ export default {
       selectedLocation,
       selectedCategory,
       selectedStatus,
-      getCurrentFilters
-    } = useFilters()
+      getCurrentFilters,
+    } = useFilters();
 
     const loadOrders = async () => {
       try {
-        loading.value = true
-        const filters = getCurrentFilters()
-        const fetchedOrders = await api.getOrders(filters)
+        loading.value = true;
+        const filters = getCurrentFilters();
+        const fetchedOrders = await api.getOrders(filters);
 
         // Sort orders by order_date (earliest first)
         orders.value = fetchedOrders.sort((a, b) => {
-          const dateA = new Date(a.order_date)
-          const dateB = new Date(b.order_date)
-          return dateA - dateB
-        })
+          const dateA = new Date(a.order_date);
+          const dateB = new Date(b.order_date);
+          return dateA - dateB;
+        });
       } catch (err) {
-        error.value = 'Failed to load orders: ' + err.message
+        error.value = "Failed to load orders: " + err.message;
       } finally {
-        loading.value = false
+        loading.value = false;
       }
-    }
+    };
 
     // Watch for filter changes and reload data
-    watch([selectedPeriod, selectedLocation, selectedCategory, selectedStatus], () => {
-      loadOrders()
-    })
+    watch(
+      [selectedPeriod, selectedLocation, selectedCategory, selectedStatus],
+      () => {
+        loadOrders();
+      },
+    );
 
     const getOrdersByStatus = (status) => {
-      return orders.value.filter(order => order.status === status)
-    }
+      return orders.value.filter((order) => order.status === status);
+    };
 
     const getOrderStatusClass = (status) => {
       const statusMap = {
-        'Delivered': 'success',
-        'Shipped': 'info',
-        'Processing': 'warning',
-        'Backordered': 'danger'
-      }
-      return statusMap[status] || 'info'
-    }
+        Delivered: "success",
+        Shipped: "info",
+        Processing: "warning",
+        Backordered: "danger",
+      };
+      return statusMap[status] || "info";
+    };
 
     const formatDate = (dateString) => {
-      const { currentLocale } = useI18n()
-      const locale = currentLocale.value === 'ja' ? 'ja-JP' : 'en-US'
+      const { currentLocale } = useI18n();
+      const locale = currentLocale.value === "ja" ? "ja-JP" : "en-US";
       return new Date(dateString).toLocaleDateString(locale, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric'
-      })
-    }
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+    };
 
-    onMounted(loadOrders)
+    onMounted(loadOrders);
 
     return {
       t,
@@ -163,12 +208,14 @@ export default {
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
-      currencySymbol,
+      selectedCurrency,
+      formatCurrency,
+      formatCurrencyWithDecimals,
       translateProductName,
-      translateCustomerName
-    }
-  }
-}
+      translateCustomerName,
+    };
+  },
+};
 </script>
 
 <style scoped>
@@ -210,7 +257,7 @@ export default {
 
 .items-summary {
   cursor: pointer;
-  color: #3b82f6;
+  color: var(--color-accent);
   font-weight: 500;
   list-style: none;
   user-select: none;
@@ -222,19 +269,25 @@ export default {
 }
 
 .items-summary::before {
-  content: '▶';
+  content: "▶";
   display: inline-block;
-  margin-right: 0.375rem;
-  font-size: 0.75rem;
-  transition: transform 0.2s;
+  margin-right: var(--space-2);
+  font-size: var(--text-xs);
+  transition: transform var(--transition-base);
 }
 
 .items-details[open] .items-summary::before {
   transform: rotate(90deg);
 }
 
+.items-summary:focus-visible {
+  outline: none;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+}
+
 .items-summary:hover {
-  color: #2563eb;
+  color: var(--color-accent-hover);
   text-decoration: underline;
 }
 
@@ -243,12 +296,12 @@ export default {
   position: absolute;
   top: 100%;
   left: 0;
-  margin-top: 0.5rem;
-  background: white;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  padding: 0.75rem;
+  margin-top: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-3);
   z-index: 10;
   min-width: 300px;
   max-width: 400px;
@@ -257,9 +310,9 @@ export default {
 .item-entry {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.5rem;
-  border-bottom: 1px solid #f1f5f9;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-surface-muted);
 }
 
 .item-entry:last-child {
@@ -267,13 +320,13 @@ export default {
 }
 
 .item-name {
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 500;
-  color: #0f172a;
+  color: var(--color-text);
 }
 
 .item-meta {
   font-size: 0.813rem;
-  color: #64748b;
+  color: var(--color-text-muted);
 }
 </style>

@@ -135,6 +135,73 @@ class TestBacklogEndpoints:
         for item in data:
             assert item["days_delayed"] >= 0
 
+    def test_backlog_references_real_data(self, client):
+        """Test that every backlog item points at a real order and inventory SKU."""
+        backlog = client.get("/api/backlog").json()
+        order_numbers = {o["order_number"] for o in client.get("/api/orders").json()}
+        inventory_skus = {i["sku"] for i in client.get("/api/inventory").json()}
+
+        assert len(backlog) > 0
+        for item in backlog:
+            assert item["order_id"] in order_numbers
+            assert item["item_sku"] in inventory_skus
+            assert item["quantity_needed"] > item["quantity_available"]
+
+    def _orders_by_number(self, client, query=""):
+        orders = client.get(f"/api/orders?{query}").json()
+        return {o["order_number"]: o for o in orders}
+
+    def test_get_backlog_by_warehouse(self, client):
+        """Test filtering backlog by the parent order's warehouse."""
+        all_backlog = client.get("/api/backlog").json()
+        orders = self._orders_by_number(client)
+
+        for warehouse in ["San Francisco", "London", "Tokyo"]:
+            data = client.get(f"/api/backlog?warehouse={warehouse}").json()
+            expected = [b["id"] for b in all_backlog if orders[b["order_id"]]["warehouse"] == warehouse]
+            assert [b["id"] for b in data] == expected
+
+    def test_get_backlog_by_category(self, client):
+        """Test filtering backlog by the parent order's category."""
+        data = client.get("/api/backlog?category=Sensors").json()
+        orders = self._orders_by_number(client, "category=Sensors")
+
+        assert len(data) > 0
+        for item in data:
+            assert item["order_id"] in orders
+
+    def test_get_backlog_by_month_and_quarter(self, client):
+        """Test filtering backlog by month and by quarter."""
+        all_backlog = client.get("/api/backlog").json()
+        orders = self._orders_by_number(client)
+
+        for month in ["2025-05", "Q4-2025"]:
+            matching = self._orders_by_number(client, f"month={month}")
+            data = client.get(f"/api/backlog?month={month}").json()
+            expected = [b["id"] for b in all_backlog if b["order_id"] in matching]
+            assert [b["id"] for b in data] == expected
+            assert len(data) > 0
+
+    def test_get_backlog_by_status(self, client):
+        """Test that a status no backlog order has returns no items."""
+        assert client.get("/api/backlog?status=Delivered").json() == []
+        assert len(client.get("/api/backlog?status=Backordered").json()) > 0
+
+    def test_get_backlog_all_filter_values(self, client):
+        """Test that 'all' filter values return the unfiltered backlog."""
+        unfiltered = client.get("/api/backlog").json()
+        all_values = client.get(
+            "/api/backlog?warehouse=all&category=all&status=all&month=all"
+        ).json()
+        assert unfiltered == all_values
+
+    def test_dashboard_backlog_count_matches_filter(self, client):
+        """Test that the dashboard backlog count uses the same filters as /api/backlog."""
+        for query in ["", "warehouse=Tokyo", "category=Actuators", "month=Q2-2025"]:
+            summary = client.get(f"/api/dashboard/summary?{query}").json()
+            backlog = client.get(f"/api/backlog?{query}").json()
+            assert summary["total_backlog_items"] == len(backlog)
+
 
 class TestSpendingEndpoints:
     """Test suite for spending-related endpoints."""

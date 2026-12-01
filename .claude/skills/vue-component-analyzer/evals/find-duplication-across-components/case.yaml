@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: find-duplication-across-components
+expected_outcome: |
+  A cross-component reuse report naming the duplicated formatDate helper, the copy-pasted modal scaffolding and CSS, and the repeated loading/error state, with counts and concrete targets (utils/, a composable, a BaseModal), without changing any code.
